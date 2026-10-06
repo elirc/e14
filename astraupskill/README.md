@@ -32,13 +32,14 @@ If you have an existing database, do not replace or delete it to get past a star
 ## Work through the course in order
 
 1. [Codebase map](01-CODEBASE-MAP.md): connect each file to a request's responsibility.
-2. [Core concepts](02-CONCEPTS.md): understand tenant scope, authorization, validation, transactions and concurrency.
+2. [Core concepts](02-CONCEPTS.md): understand tenant scope, authorization, validation, transactions and concurrency. [Part two](02b-CONCEPTS-BEFORE-PRACTICE-3.md) (retries, query budgets, delivery) comes before practice exercise 3.
 3. [Worked change](03-WORKED-CHANGE.md): trace a real dashboard edit and a competing editor.
 4. [Testing and debugging](04-TESTING-AND-DEBUGGING.md): reproduce failures with disposable databases.
-5. [Practice](05-PRACTICE.md): make progressively more independent changes.
-6. [Solutions and review](06-SOLUTIONS-AND-REVIEW.md): compare your reasoning with the implemented design.
+5. [Practice](05-PRACTICE.md): ten exercises, each with a Goal, hints and a Check that was run against this code.
+6. [Solutions and review](06-SOLUTIONS-AND-REVIEW.md): verified reference patches, plus senior-review findings on the current code.
 7. [Trace lab](07-TRACE-LAB.md): follow telemetry across ingestion, transformation and querying.
-8. [Verification](VERIFICATION.md): understand what the recorded checks establish and where they stop.
+8. [Translation](08-TRANSLATION.md): the same invariants on Express/Prisma and ASP.NET/EF Core.
+9. [Verification](VERIFICATION.md): understand what the recorded checks establish and where they stop.
 
 Your first two sessions are the two predict-then-run experiments at the top of [07-TRACE-LAB.md](07-TRACE-LAB.md).
 

@@ -1,6 +1,8 @@
 # Verification scope and reproducible checks
 
-The accompanying [evidence record](evidence.json) contains the final recorded counts and outcomes for this delivery. It distinguishes the Python regression suite, the real browser workflow, and packaging/setup checks. The counts describe the checked delivery, not an assertion that every future edit will preserve those results.
+> **Status, 2026-10-06 (course refresh).** Re-ran `python -m pytest -q` against this tree: 106 collected, 106 passed (62 test functions, 10 `parametrize` decorators). The browser harness, packaging checks and ruff were not re-run in this pass, so their figures below and in `evidence.json` still describe the 2026-09-12 delivery. The refresh also found, and documented as practice exercises rather than fixed, two behaviours this record did not mention: an ingested event older than its stream's retention is reported as accepted and then deleted in the same transaction, and a pipeline that fails open also skips its `redact` step (see [06](06-SOLUTIONS-AND-REVIEW.md#senior-review-notes-on-the-current-code)).
+
+The accompanying [evidence record](evidence.json) contains the final recorded counts and outcomes for the 2026-09-12 delivery (`verifiedAt`). It distinguishes the Python regression suite (106 cases), the real browser workflow (12 checks) and packaging/setup checks (4), 122 in total. The counts describe the checked delivery, not an assertion that every future edit will preserve those results.
 
 ## What was exercised
 

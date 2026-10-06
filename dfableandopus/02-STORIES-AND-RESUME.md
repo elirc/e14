@@ -6,13 +6,13 @@
 
 **Task.** Make a concurrent edit safe without making the interface unusable.
 
-**Action.** I made the record's version part of the HTTP contract rather than an internal column. Every read returns `ETag: "v<n>"`, and every mutating request must present it as `If-Match`. `check_revision` at `app/crud.py:100` gives three different answers to three different situations: 428 when the header is absent, because the client never loaded the record and has nothing to be stale about; 400 when it does not match the pattern `"v<digits>"`, because the client is broken; and 409 when it parses but does not equal the current version, because the client is fine and the world moved. Underneath, every versioned model carries `__mapper_args__ = {"version_id_col": version}` (`app/models.py:103`, `app/models.py:179`), so SQLAlchemy puts the old version into the `UPDATE`'s `WHERE` clause and catches a commit that landed after our own read. I chose deliberately not to merge on the server: the browser computes a field-level three-way merge and the "apply reviewed merge" button updates the form without saving, so a human decides and the following save is still revision-protected.
+**Action.** I made the record's version part of the HTTP contract rather than an internal column. Every single-record read and successful write returns `ETag: "v<n>"`, and every mutating request must present it as `If-Match`. `check_revision` at `app/crud.py:100` gives three different answers to three different situations: 428 when the header is absent, because the client never loaded the record and has nothing to be stale about; 400 when it does not match the pattern `"v<digits>"`, because the client is broken; and 409 when it parses but does not equal the current version, because the client is fine and the world moved. Underneath, every versioned model carries `__mapper_args__ = {"version_id_col": version}` (`app/models.py:103`, `app/models.py:179`), so SQLAlchemy puts the old version into the `UPDATE`'s `WHERE` clause and catches a commit that landed after our own read. I chose deliberately not to merge on the server: the browser computes a field-level three-way merge and the "apply reviewed merge" button updates the form without saving, so a human decides and the following save is still revision-protected.
 
 **Result.** The conflict path is verified by a real browser, not a mock: `scripts/check_browser.py` runs two Chromium tabs against a live FastAPI server and a fresh SQLite file, asserts the losing tab's draft survives the 409, that the API still holds the winning tab's value, and that the explicit resolution produces the expected version and fields.
 
 ## Story 2: the delivery that might have arrived
 
-**Situation.** Alert notifications go out as webhooks to customer-controlled endpoints. The first version sent them inline from the request that created the alert.
+**Situation.** Alert notifications go out as webhooks to customer-controlled endpoints. The first version sent them inline, with `urllib.request.urlopen`, from the HTTP request that evaluated the alert (`docs/original/app/services/alerts.py.txt:93-100`).
 
 **Task.** Make delivery durable and make the failure semantics honest.
 
@@ -22,7 +22,7 @@
 
 ## Story 3: a query surface you can actually expose
 
-**Situation.** Saved queries let users run SQL against their own telemetry. That is a feature request that usually turns into an incident.
+**Situation.** The `/api/v1/logs/sql` and `/api/v1/metrics/sql` endpoints let users run SQL against their own telemetry. That is a feature request that usually turns into an incident.
 
 **Task.** Allow arbitrary read queries without allowing arbitrary work.
 
@@ -41,7 +41,7 @@
 
 ## 60-second spoken summary
 
-"E14 is a multi-tenant observability service, FastAPI over SQLite, where you configure streams, dashboards, alerts, pipelines and saved queries and then ingest and query logs, metrics and traces. The interesting work is not the CRUD, it is the invariants around it. Tenancy is one function, so no route can forget it, and a foreign record is a 404 rather than a 403 so the id is not confirmed. Every mutating request is conditional: you send back the version you saw, and you get 428, 400 or 409 depending on which way you are wrong. Ingestion deduplicates before it transforms, inside one transaction, so retries are free and a failed transform leaves nothing behind. Notifications go through an outbox with a claim step and an explicit uncertain state, because a connection that broke after the request left is not something you retry against a stranger's endpoint. It is Python, but none of those decisions are: the version predicate is the same predicate in EF Core, the tenant filter is a global query filter there and a repository function on Prisma, and I keep that mapping written down alongside the course."
+"E14 is a multi-tenant observability service, FastAPI over SQLite, where you configure streams, dashboards, alerts, pipelines and saved queries and then ingest and query logs, metrics and traces. The interesting work is not the CRUD, it is the invariants around it. Tenancy is one function, so no route can forget it, and a foreign record is a 404 rather than a 403 so the id is not confirmed. Every mutating request is conditional: you send back the version you saw, and you get 428, 400 or 409 depending on which way you are wrong. Ingestion deduplicates before it transforms, inside one transaction, so retries are free and a failed transform leaves no partial derived metric behind. Notifications go through an outbox with a claim step and an explicit uncertain state, because a connection that broke after the request left is not something you retry against a stranger's endpoint. It is Python, but none of those decisions are: the version predicate is the same predicate in EF Core, the tenant filter is a global query filter there and a repository function on Prisma, and I keep that mapping written down alongside the course."
 
 ## What I would do next
 

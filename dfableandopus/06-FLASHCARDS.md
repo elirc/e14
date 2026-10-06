@@ -1,6 +1,6 @@
 # Flashcards
 
-Thirty-eight cards. Cover the right column. Where a card names a Python construct, say the Node or .NET equivalent too.
+Forty-two cards. Cover the right column. Where a card names a Python construct, say the Node or .NET equivalent too.
 
 | Question | Answer |
 |---|---|
@@ -13,7 +13,7 @@ Thirty-eight cards. Cover the right column. Where a card names a Python construc
 | Status when `If-Match` parses but is stale | 409 |
 | The exact `If-Match` pattern | `"v[1-9][0-9]{0,15}"`, matched with `re.fullmatch` |
 | Why `[1-9]` first in that pattern? | Versions start at 1, so a leading zero is invalid |
-| What header does every read and write return? | `ETag: "v<version>"`, plus `Cache-Control: no-store` |
+| What headers do single-record reads, creates and updates return? | `ETag: "v<version>"`, plus `Cache-Control: no-store` (lists return `X-Total-Count` instead of an ETag) |
 | The SQLAlchemy construct for optimistic concurrency | `__mapper_args__ = {"version_id_col": version}`, e.g. `app/models.py:103` and `:179` |
 | Its Prisma equivalent | `updateMany({ where: { id, organizationId, version }, data: { version: { increment: 1 } } })`, treating `count: 0` as 409 |
 | Its EF Core equivalent | `[ConcurrencyCheck] int Version` or `[Timestamp] byte[] RowVersion`, catching `DbUpdateConcurrencyException` |

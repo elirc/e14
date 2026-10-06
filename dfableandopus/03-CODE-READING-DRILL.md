@@ -75,7 +75,7 @@ A **mutated** copy of the update route. The real code is `app/crud.py:250-279`. 
 
 What it costs: the read that feeds every decision now happens outside the write transaction. SQLite's default is a deferred transaction, so the load, the permission check and the revision check all run as an implicit read, and only then do you take the write lock. Between the revision check and the write, another writer can commit a new version of the same row. The check said "you are at v3 and the record is at v3"; by the time you write, the record is at v4.
 
-Two things partly save you, which is why this mutation is worth discussing rather than merely finding. `version_id_col` on the model (`app/models.py:179` for `Dashboard`) puts the old version into the `UPDATE`'s `WHERE`, so the write fails rather than clobbering. And SQLite serialises writers, so the window is narrow. But "the ORM catches it as an error" is a worse outcome than "the check was correct", because the user sees a 500-shaped failure instead of a clean 409 with a reload instruction.
+Two things partly save you, which is why this mutation is worth discussing rather than merely finding. `version_id_col` on the model (`app/models.py:179` for `Dashboard`) puts the old version into the `UPDATE`'s `WHERE`, so the write fails rather than clobbering. And SQLite serialises writers, so the window is narrow. The user-visible outcome is even the same, because `app/errors.py:29-36` maps `StaleDataError` to a 409 with the same reload message. The cost is in the reasoning: the permission and revision decisions were made on a read outside the transaction, and the code is now correct only because a second, independent layer happens to exist. Any check without such a backstop, such as a reference check, would be a real race.
 
 The rule to state: `BEGIN IMMEDIATE` goes above the read because the read is part of the decision. The Postgres equivalent is that the row you decide on must be the row you locked, whether by `SELECT ... FOR UPDATE` or by a version predicate on the write.
 </details>
@@ -199,7 +199,7 @@ A colleague wants the outbox to retry automatically. Find the defects.
 
 **1. The claim stopped being atomic.** `item.status = "sending"` is a read-modify-write on an object loaded a few lines earlier. The original was a conditional `UPDATE ... WHERE status = 'pending'` whose `rowcount` is the evidence that this caller won the race (`app/services/notification_outbox.py:78-84`). Two workers can now both load a `pending` row and both set it to `sending`. `test_queued_delivery_is_durable_and_claimed_once` (`tests/test_notification_outbox.py:91`) is the test that goes red.
 
-**2. The network call now happens inside an open transaction.** The original commits the claim and leaves the `with` block before sending, so no database lock is held across a socket with a five-second timeout. Here the send is inside the session, and with three attempts you can hold a SQLite write lock for fifteen seconds while every other writer blocks.
+**2. The network call now happens inside an open session, and the claim is invisible while it runs.** The original commits the claim and leaves the `with` block before sending, so nothing is pending across a socket with a five-second timeout. Here up to three sends happen before `db.commit()`. Sessions are built with `autoflush=False` (`app/db.py:37`), so `item.status = "sending"` is not even written until that commit: for the whole retry loop the row still reads `pending` to every other worker, which makes defect 1 worse. Had the change been flushed instead, the SQLite write lock would be held across all three network attempts while every other writer waits.
 
 **3. `uncertain` has been collapsed into `failed`.** Every exception is now `failed`, which asserts something the code cannot know: that nothing was delivered. A connection that broke after the request was written may well have been processed. This is the single most consequential line in the diff, and `test_uncertain_delivery_is_not_automatically_retried_or_deleted` (`tests/test_notification_outbox.py:119`) exists to stop it.
 
@@ -210,7 +210,7 @@ Verdict: request changes. The right version of this feature is a `claimed_at` le
 
 ## Drill 6: predict the behaviour
 
-A saved query runs `SELECT name FROM log_events WHERE message LIKE '%DROP TABLE%' LIMIT 50`. Walk through what happens to it in `app/services/query_safety.py`, and then say what happens to `SELECT * FROM log_events a CROSS JOIN log_events b CROSS JOIN log_events c`.
+A `POST /api/v1/logs/sql` request runs `SELECT message FROM log_events WHERE message LIKE '%DROP TABLE%' LIMIT 50`. (Saved queries are only stored text; nothing executes them.) Walk through what happens to it in `app/services/query_safety.py`, and then say what happens to `SELECT * FROM log_events a CROSS JOIN log_events b CROSS JOIN log_events c`.
 
 <details>
 <summary>Answer</summary>

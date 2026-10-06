@@ -10,7 +10,7 @@ A multi-organization observability service. Five configuration resources are ful
 
 ### Q2 (J). Walk the request path for updating a dashboard.
 
-ASGI middleware first: `LocalHTTPBoundary.__call__` at `app/http_boundary.py:34` inspects raw headers before FastAPI sees them. Then FastAPI's dependency injection resolves `get_principal` and `get_db`. Then the route closure `update_record` at `app/crud.py:250`, which does five things in order: open the write transaction with `BEGIN IMMEDIATE`, load the record through the tenant-scoped lookup, check permission, check the revision header, validate references, apply values, bump the version, write an audit row and commit. The `ETag` header on the response is `f'"v{record.version}"'` (`app/crud.py:278`).
+ASGI middleware first: `LocalHTTPBoundary.__call__` at `app/http_boundary.py:34` inspects raw headers before FastAPI sees them. Then FastAPI's dependency injection resolves `get_principal` and `get_db`. Then the route closure `update_record` at `app/crud.py:250`, which does these things in order: open the write transaction with `BEGIN IMMEDIATE`, load the record through the tenant-scoped lookup, check permission, check the revision header, validate references, apply values, bump the version, write an audit row and commit. The `ETag` header on the response is `f'"v{record.version}"'` (`app/crud.py:278`).
 
 ### Q3 (J). Where is tenancy enforced?
 
@@ -24,7 +24,7 @@ Two boundaries, deliberately separate. The ASGI middleware handles what is wrong
 
 ### Q5 (J). Why is `extra="forbid"` worth having?
 
-Because silently ignoring an unknown field is how a client ships a typo into production and believes it took effect. Sending `{"retention_day": 30}` instead of `retention_days` should be a 400, not a 200 with the default retained. It is Pydantic's non-default here; the equivalents are Zod's `.strict()` at the route and `JsonSerializerOptions { UnmappedMemberHandling = Disallow }` in ASP.NET, neither of which is on by default either.
+Because silently ignoring an unknown field is how a client ships a typo into production and believes it took effect. Sending `{"retention_day": 30}` instead of `retention_days` should be a 422 naming the unknown field, not a 200 with the default retained. It is Pydantic's non-default here; the equivalents are Zod's `.strict()` at the route and `JsonSerializerOptions { UnmappedMemberHandling = Disallow }` in ASP.NET, neither of which is on by default either.
 
 ### Q6 (M). How does the service prevent a stale write?
 
@@ -54,7 +54,7 @@ The Postgres equivalent of this concern is not a statement but a choice: either 
 
 Deduplicate, then transform, then write, all inside one transaction. `unseen_items(db, organization_id, model, items)` at `app/services/deduplication.py:9` builds the key first: for trace spans it is the pair `(trace_id, span_id)`, for logs and metrics it is `dedupe_key`. It checks the key twice, against a `seen` set for duplicates within the same batch and against the database for duplicates from a previous batch (`app/services/deduplication.py:25`), and returns the fresh items plus a skipped count.
 
-The ordering matters because the transform produces derived data. If you transformed first and deduplicated after, a retried batch would compute derived metrics twice and then discard the second copy, which is wasteful and, if the transform has any effect other than its return value, wrong. `tests/test_ingestion_transactions.py:50`, `test_duplicate_batch_and_retry_emit_derived_metric_once`, is the test for the happy case, and `test_failed_batch_transform_discards_partial_derived_metrics` at line 70 is the one for the failure case: a transform that raises must leave no derived metric behind, which is what the single transaction buys.
+The ordering matters because the transform produces derived data. If you transformed first and deduplicated after, a retried batch would compute derived metrics twice and then discard the second copy, which is wasteful and, if the transform has any effect other than its return value, wrong. `tests/test_ingestion_transactions.py:50`, `test_duplicate_batch_and_retry_emit_derived_metric_once`, is the test for the happy case, and `test_failed_batch_transform_discards_partial_derived_metrics` at line 70 is the one for the failure case: a transform that raises must leave no derived metric behind. Note what buys that: not a rollback (the request still commits the original logs and a failed `PipelineRun`), but the per-pipeline `pipeline_derived` list that only joins the accepted set after every item succeeded (`app/services/pipelines.py:108`, `:130-133`).
 
 ### Q12 (M). Describe the notification outbox and the state machine.
 
@@ -96,7 +96,7 @@ Legacy naive timestamps are read as UTC, which is documented as a judgement call
 
 ### Q19 (J). Tell me about a correctness property you had to design rather than code.
 
-**S**: Two users editing the same dashboard in two browser tabs. **T**: Decide what "save" means when the record moved underneath you. **A**: I made the version part of the contract instead of hiding it. The client receives an `ETag` of `"v<n>"` on every read and must present it as `If-Match` on every write, and I gave the three failure modes three different codes: 428 when the header is missing, because the client never loaded the record; 400 when it is malformed, because the client is broken; and 409 when it is merely stale, because the client is fine and the data moved. I deliberately did not auto-merge server-side. The browser computes a field-level three-way merge and the "apply reviewed merge" button updates the form without saving, so the human decides and the next save is still revision-protected. **R**: The Chromium harness in `scripts/check_browser.py` drives two real tabs through it and asserts that tab B's draft survives the 409 and that the server still holds tab A's value.
+**S**: Two users editing the same dashboard in two browser tabs. **T**: Decide what "save" means when the record moved underneath you. **A**: I made the version part of the contract instead of hiding it. The client receives an `ETag` of `"v<n>"` on every single-record read and write and must present it as `If-Match` on every write, and I gave the three failure modes three different codes: 428 when the header is missing, because the client never loaded the record; 400 when it is malformed, because the client is broken; and 409 when it is merely stale, because the client is fine and the data moved. I deliberately did not auto-merge server-side. The browser computes a field-level three-way merge and the "apply reviewed merge" button updates the form without saving, so the human decides and the next save is still revision-protected. **R**: The Chromium harness in `scripts/check_browser.py` drives two real tabs through it and asserts that tab B's draft survives the 409 and that the server still holds tab A's value.
 
 ### Q20 (M). Tell me about a time you chose not to automate a recovery.
 
@@ -104,7 +104,7 @@ Legacy naive timestamps are read as UTC, which is documented as a judgement call
 
 ### Q21 (M). Tell me about verification you did not trust.
 
-**S**: The delivery evidence recorded the test count as the number of test functions. **T**: Make the reported number mean something. **A**: The suite uses `pytest.mark.parametrize` in ten places, so 62 test functions collect as 106 cases. Those are different numbers with different meanings: 62 is how many behaviours are described, 106 is how many assertions run. I measured both from `tests/` and restated `VERIFICATION.md` and `evidence.json` to say both. **R**: The record now distinguishes the Python regression suite, the real browser workflow and packaging checks, and says what each one does not establish, including that no real webhook or Slack message was ever sent and that outbox tests use fake senders and mocked DNS.
+**S**: The delivery evidence recorded the test count as the number of test functions. **T**: Make the reported number mean something. **A**: The suite uses `pytest.mark.parametrize` in ten places, so 62 test functions collect as 106 cases. Those are different numbers with different meanings: 62 is how many behaviours are described, 106 is how many cases pytest collects and runs. I measured both from `tests/` and restated `VERIFICATION.md` and `evidence.json` to say both. **R**: The record now distinguishes the Python regression suite, the real browser workflow and packaging checks, and says what each one does not establish, including that no real webhook or Slack message was ever sent and that outbox tests use fake senders and mocked DNS.
 
 ### Q22 (J). Tell me about documenting a limitation instead of fixing it.
 
